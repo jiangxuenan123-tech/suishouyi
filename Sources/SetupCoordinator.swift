@@ -10,6 +10,8 @@ import ApplicationServices
     private let demonstration = NSTextField(wrappingLabelWithString:
         "试一次：选中一段文字 → 按翻译快捷键（默认 ⌥D） → 点「复制」。解释快捷键默认 ⌥E；可在菜单栏设置里修改。")
     private var checking = false
+    private var loginButton: NSButton?
+    private var introduction: NSTextField?
     private var installation: Task<String, Error>?
 
     func show() {
@@ -17,6 +19,9 @@ import ApplicationServices
         window?.center()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        let usesDoubao = AppSettings.shared.aiProvider == .doubao
+        loginButton?.isHidden = usesDoubao
+        introduction?.stringValue = usesDoubao ? "Mac 隐私权限需要本人确认。授权后可使用屏幕识字及选中文字功能。" : "翻译组件会自动安装。首次登录和 Mac 隐私权限需要本人确认。账号由 CodeBuddy 官方保存，随手译不会读取或复制登录凭据。"
         checkPermissions()
         check()
     }
@@ -69,7 +74,7 @@ import ApplicationServices
     private func check(verifyAccount: Bool = false) {
         if AppSettings.shared.aiProvider == .doubao {
             dependency.stringValue = "豆包 API 直连无需安装或登录 CodeBuddy。"
-            account.stringValue = AppSettings.shared.isDoubaoReady ? "已配置本人豆包 API；可在设置中保存并测速。" : "请在设置中填写本人的豆包 API Key；接入步骤见随包教程。"
+            account.stringValue = AppSettings.shared.isDoubaoReady ? "已配置本人豆包 API；可在设置中验证并保存。" : "请在设置中填写本人的豆包 API Key；接入步骤见随包教程。"
             return
         }
         guard !checking else { return }
@@ -121,6 +126,7 @@ import ApplicationServices
         let explanation = NSTextField(wrappingLabelWithString:
             "翻译组件会自动安装。首次登录和 Mac 隐私权限需要本人确认。账号由 CodeBuddy 官方保存，随手译不会读取或复制登录凭据。")
         let login = button("登录本人 CodeBuddy 账号", #selector(loginAction))
+        loginButton = login; introduction = explanation
         let ax = button("打开辅助功能设置", #selector(accessibilityAction))
         let capture = button("打开屏幕录制设置", #selector(screenAction))
         let check = button("检查并继续", #selector(checkAction))

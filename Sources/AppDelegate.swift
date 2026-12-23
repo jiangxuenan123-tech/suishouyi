@@ -8,6 +8,7 @@ import ApplicationServices
     private let panel = ResultPanel()
     private let settingsWindow = SettingsWindow()
     private let setup = SetupCoordinator()
+    private let doubaoSetup = DoubaoSetupWindow()
     private let settings = AppSettings.shared
     private let liveCapture = LiveCaptureEngine()
     private let liveOverlay = LiveOverlayController()
@@ -45,7 +46,7 @@ import ApplicationServices
         liveCapture.onClear = { [weak self] gen in self?.liveOverlay.clear(generation: gen) }
         liveCapture.onStateChange = { [weak self] state in self?.updateLiveStatusIndicator(state) }
         liveCapture.onTemporaryHideChanged = { [weak self] hidden in self?.liveOverlay.setTemporarilyHidden(hidden) }
-        liveCapture.onPermissionNeeded = { [weak self] in self?.setup.show() }
+        liveCapture.onPermissionNeeded = { [weak self] in self?.openPermissions() }
         liveOverlay.onOfflinePackMissingChanged = { [weak self] missing in
             self?.offlinePackMissing = missing
             self?.updateMenu()
@@ -57,7 +58,14 @@ import ApplicationServices
         panel.onMode = { [weak self] mode in self?.switchMode(mode) }
         panel.onClose = { [weak self] in self?.cancelGeneration() }
         panel.onCancel = { [weak self] in self?.cancelGeneration(); self?.panel.hidePanel() }
-        settingsWindow.onSetup = { [weak self] in self?.setup.show() }
+        settingsWindow.onSetup = { [weak self] in
+            guard let self else { return }
+            if self.doubaoSetup.isVerifying { self.doubaoSetup.show(); return }
+            self.settings.aiProvider = .codebuddy
+            self.setup.show()
+        }
+        settingsWindow.onDoubao = { [weak self] in self?.doubaoSetup.show(edit: self?.settings.isDoubaoReady == true) }
+        settingsWindow.onPermissions = { [weak self] in self?.openPermissions() }
         settingsWindow.onShortcut = { [weak self] mode, key, modifiers in self?.changeShortcut(mode, key: key, modifiers: modifiers) ?? false }
         settings.changed = { [weak self] in self?.panel.updateSettings(); self?.settingsWindow.update(); self?.updateMenu() }
         for mode in [TaskMode.translation, .explanation] {
@@ -68,11 +76,13 @@ import ApplicationServices
             }
         }
         updateMenu()
-        settingsWindow.refreshModels()
+        if settings.aiProvider == .codebuddy { settingsWindow.refreshModels() }
         ScreenOCR.warmUpAccurateModelInBackground()
-        if !UserDefaults.standard.bool(forKey: "setupShownV110") {
+        if settings.aiProvider == .doubao && !settings.isDoubaoReady {
+            doubaoSetup.show()
+        } else if settings.aiProvider == .codebuddy && !UserDefaults.standard.bool(forKey: "setupShownV110") {
             UserDefaults.standard.set(true, forKey: "setupShownV110")
-            if settings.aiProvider == .doubao { settingsWindow.show() } else { setup.show() }
+            setup.show()
         }
     }
     private func changeShortcut(_ mode: TaskMode, key: UInt32, modifiers: UInt32) -> Bool {
@@ -115,7 +125,7 @@ import ApplicationServices
             break
         }
 
-        let onlineToggle = NSMenuItem(title: "在线 AI 精译（翻译陌生模板与说明）", action: #selector(toggleLiveOnlineAI), keyEquivalent: "")
+        let onlineToggle = NSMenuItem(title: "在线 AI 精译（消耗本人额度）", action: #selector(toggleLiveOnlineAI), keyEquivalent: "")
         onlineToggle.target = self
         onlineToggle.state = settings.liveOnlineAIEnabled ? .on : .off
         menu.addItem(onlineToggle)
@@ -150,17 +160,22 @@ import ApplicationServices
         add("翻译选中文字或框选截图", #selector(translateAction))
         add("解释选中文字或框选截图", #selector(explainAction))
         menu.addItem(.separator())
-        let engineLabel = settings.isDoubaoReady ? "豆包模型" : "AI 模型"
-        let modelEntry = NSMenuItem(title: "\(engineLabel)（当前：\(settings.activeModelId)）", action: nil, keyEquivalent: "")
-        let models = NSMenu()
-        for id in settings.activeModels {
-            let item = NSMenuItem(title: id, action: #selector(selectModel(_:)), keyEquivalent: "")
-            item.representedObject = id; item.target = self; item.state = id == settings.activeModelId ? .on : .off; models.addItem(item)
+        if settings.aiProvider == .codebuddy || settings.isDoubaoReady {
+            let engineLabel = settings.isDoubaoReady ? "豆包模型" : "CodeBuddy 模型"
+            let modelEntry = NSMenuItem(title: "\(engineLabel)（当前：\(settings.activeModelId)）", action: nil, keyEquivalent: "")
+            let models = NSMenu()
+            for id in settings.activeModels {
+                let item = NSMenuItem(title: id, action: #selector(selectModel(_:)), keyEquivalent: "")
+                item.representedObject = id; item.target = self; item.state = id == settings.activeModelId ? .on : .off; models.addItem(item)
+            }
+            if settings.aiProvider == .codebuddy {
+                models.addItem(.separator())
+                let refresh = NSMenuItem(title: "刷新模型列表", action: #selector(refreshModels), keyEquivalent: ""); refresh.target = self; models.addItem(refresh)
+                let restore = NSMenuItem(title: "恢复 HY3", action: #selector(restoreModel), keyEquivalent: ""); restore.target = self; models.addItem(restore)
+            }
+            modelEntry.submenu = models; menu.addItem(modelEntry)
         }
-        models.addItem(.separator())
-        let refresh = NSMenuItem(title: "刷新模型列表", action: #selector(refreshModels), keyEquivalent: ""); refresh.target = self; models.addItem(refresh)
-        let restore = NSMenuItem(title: "恢复 HY3", action: #selector(restoreModel), keyEquivalent: ""); restore.target = self; models.addItem(restore)
-        modelEntry.submenu = models; menu.addItem(modelEntry)
+        add("配置豆包 API…", #selector(openDoubao))
         add("设置 · 外观与快捷键", #selector(openSettings))
         add("使用准备 · 登录与授权", #selector(openSetup))
         menu.addItem(.separator())
@@ -234,13 +249,19 @@ import ApplicationServices
     @objc private func regionTranslateAction() {
         panel.hidePanel()
         regionOverlay.startInteractiveRegionTranslation(sourceApp: sourceApp) { [weak self] in
-            self?.setup.show()
+            self?.openPermissions()
         }
     }
     @objc private func translateAction() { start(.translation) }
     @objc private func explainAction() { start(.explanation) }
+    @objc private func openDoubao() { doubaoSetup.show(edit: settings.isDoubaoReady) }
     @objc private func openSettings() { settingsWindow.show() }
-    @objc private func openSetup() { setup.show() }
+    @objc private func openSetup() {
+        if settings.aiProvider == .doubao { doubaoSetup.show(permissions: settings.isDoubaoReady) } else { setup.show() }
+    }
+    private func openPermissions() {
+        if settings.isDoubaoReady { doubaoSetup.show(permissions: true) } else { setup.show() }
+    }
     @objc private func refreshModels() { settingsWindow.refreshModels() }
     @objc private func restoreModel() { settings.modelId = "hy3" }
     @objc private func selectModel(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { settings.selectActiveModel(id) } }
@@ -279,13 +300,13 @@ import ApplicationServices
         else { start(mode, reuse: !original.isEmpty) }
     }
     private func start(_ mode: TaskMode, reuse: Bool = false) {
-        if settings.aiProvider == .doubao && !settings.isDoubaoReady { settingsWindow.show(); return }
+        if settings.aiProvider == .doubao && !settings.isDoubaoReady { doubaoSetup.show(); return }
         guard activeTask == nil else { panel.showBusy(); return }
         if reuse && !original.isEmpty {
             currentMode = mode
             if let result = results[mode.rawValue] { panel.showResult(result); return }
             if generations[mode.rawValue] != nil { panel.showLoading(original: original, mode: mode, modelId: requestModels[mode.rawValue]); return }
-            generate(mode, modelId: settings.modelId, revision: revision)
+            generate(mode, modelId: settings.activeModelId, revision: revision)
             return
         }
         if !generations.isEmpty && !displayedResult { panel.showBusy(); return }
@@ -305,7 +326,7 @@ import ApplicationServices
                     // 翻译模式在未选中文字时（如按 Option+D），直接进入“手动区域原位覆盖翻译”
                     if mode == .translation {
                         regionOverlay.startInteractiveRegionTranslation(sourceApp: app) { [weak self] in
-                            self?.setup.show()
+                            self?.openPermissions()
                         }
                         return
                     }
@@ -360,20 +381,23 @@ import ApplicationServices
         }
         if let error = error as? AIError {
             switch error {
-            case .missingCLI: title = "自动准备组件"; action = recover("准备组件完成后，点击重试继续处理原文。") { [weak self] in self?.setup.show() }
+            case .missingCLI: title = "自动准备组件"; action = recover("准备组件完成后，点击重试继续处理原文。") { [weak self] in self?.openSetup() }
             case .loginRequired:
                 if settings.aiProvider == .doubao {
-                    title = "设置豆包 API"; action = recover("请在设置中检查自己的 API Key，再重试。") { [weak self] in self?.settingsWindow.show() }
+                    title = "设置豆包 API"; action = recover("请在设置中检查自己的 API Key，再重试。") { [weak self] in self?.doubaoSetup.show(edit: true) }
                 } else {
                     title = "重新登录"; action = recover("完成登录后，点击重试继续处理原文。") { [weak self] in self?.setup.login() }
                 }
-            case .modelUnavailable: title = "切换模型"; action = recover("选择其他模型后，点击重试继续处理原文。") { [weak self] in self?.settingsWindow.show() }
+            case .modelUnavailable: title = "切换模型"; action = recover("配置可用模型后，点击重试继续处理原文。") { [weak self] in
+                guard let self else { return }
+                if self.settings.aiProvider == .doubao { self.doubaoSetup.show(edit: true) } else { self.settingsWindow.show() }
+            }
             default: break
             }
         }
         if let input = error as? InputError {
             switch input {
-            case .screenPermission: title = "前往权限设置"; action = { [weak self] in self?.setup.show() }
+            case .screenPermission: title = "前往权限设置"; action = { [weak self] in self?.openPermissions() }
             default: title = "重新框选"; action = { [weak self] in self?.start(mode) }
             }
         }

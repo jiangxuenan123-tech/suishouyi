@@ -1,2 +1,2 @@
-cd8cf4c2efc9905674e58590e060d12bbea7b43879efc20858895f5f39ebc6f5  随手译-1.3.0-macOS-universal-TEST-UNSIGNED.pkg
-bf53363c02fe77b6d0967f41406b44674c585cdd96c5baa3ae01cafdd088c740  Suishouyi-1.3.0-windows-x64-Setup.exe
+eb42e96fd31eeba1c863ae17f2a7419f0a8380f198115391b0948bc067a4340b  随手译-1.3.1-macOS-universal-TEST-UNSIGNED.pkg
+4570138d9ae93394c3c230e8ac4ae1fa0772f902b1a16dd8397d923581cd9867  Suishouyi-1.3.1-windows-x64-Setup.exe

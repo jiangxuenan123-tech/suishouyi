@@ -3,7 +3,7 @@ namespace Suishouyi.App;
 internal sealed class SettingsWindow:Form {
  ComboBox model=new();bool changing;
  public void UpdateModel(string id){changing=true;if(!model.Items.Contains(id))model.Items.Add(id);model.SelectedItem=id;changing=false;}
- public SettingsWindow(AppSettings settings,IReadOnlyList<string> catalog,Action<string> modelChanged,Action<string> themeChanged,Func<int,uint,int,uint,bool> hotkeysChanged,Action refresh,Action<bool> parallelChanged,Action saveSettings) {
+ public SettingsWindow(AppSettings settings,IReadOnlyList<string> catalog,Action<string> modelChanged,Action<string> themeChanged,Func<int,uint,int,uint,bool> hotkeysChanged,Action refresh,Action<bool> parallelChanged,Action openDoubao,Action chooseCodeBuddy) {
   Text="随手译设置";AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new(96,96);Size=new(760,640);MinimumSize=new(620,540);MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;Font=new("Microsoft YaHei UI",11);
   var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};Controls.Add(scroll);
   var list=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,Padding=new(26)};list.ColumnStyles.Add(new(SizeType.Percent,100));scroll.Controls.Add(list);
@@ -26,13 +26,21 @@ internal sealed class SettingsWindow:Form {
    preview.Click+=(_,_)=>{selectedTheme=themeId;themeChanged(themeId);ApplyColors();};
   }
   var columns=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2};columns.ColumnStyles.Add(new(SizeType.Percent,50));columns.ColumnStyles.Add(new(SizeType.Percent,50));list.Controls.Add(columns);
-  var ai=Section("AI 模型与生成",columns);ai.Margin=new(0,10,8,6);DoubaoSettings.AddControls(ai,settings,saveSettings);ai.Controls.Add(TextLabel("CodeBuddy 备用模型"));
-  model=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList,Margin=new(0,0,0,10)};model.Items.AddRange(catalog.Append(settings.SelectedModelId).Distinct().Cast<object>().ToArray());model.SelectedItem=settings.SelectedModelId;model.SelectedIndexChanged+=(_,_)=>{if(!changing&&model.SelectedItem is string id)modelChanged(id);};ai.Controls.Add(model);
-  if(!catalog.Contains(settings.SelectedModelId))ai.Controls.Add(TextLabel("保存的模型未出现在目录中，请刷新或重新确认。"));
-  var modelButtons=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Margin=new(0,0,0,12)};
+  var ai=Section("AI 模型与生成",columns);ai.Margin=new(0,10,8,6);
+  ai.Controls.Add(TextLabel("当前："+(settings.AIProvider=="codebuddy"?"CodeBuddy":string.IsNullOrEmpty(settings.ProtectedDoubaoKey)?"豆包待配置":"豆包已填写 Key")));
   Button ActionButton(string title)=>new(){Text=title,AutoSize=true,Padding=new(12,5,12,5),Margin=new(0,0,12,0),Cursor=Cursors.Hand};
-  var reload=ActionButton("刷新模型列表");reload.Click+=(_,_)=>refresh();var reset=ActionButton("恢复 hy3");reset.Click+=(_,_)=>{if(!model.Items.Contains("hy3"))model.Items.Add("hy3");model.SelectedItem="hy3";};modelButtons.Controls.AddRange(new Control[]{reload,reset});ai.Controls.Add(modelButtons);
+  var configure=ActionButton("配置豆包 API…");configure.Click+=(_,_)=>{Close();openDoubao();};ai.Controls.Add(configure);
+  ai.Controls.Add(TextLabel("使用本人火山方舟账户与额度。",10));
   var parallel=new CheckBox{Text="同时生成翻译和解释",AutoSize=true,Dock=DockStyle.Top,Checked=settings.ParallelGeneration,Margin=new(0,0,0,6)};parallel.CheckedChanged+=(_,_)=>parallelChanged(parallel.Checked);ai.Controls.Add(parallel);ai.Controls.Add(TextLabel("切换时可直接查看结果；开启后会增加模型用量。",10));
+  var disclosure=ActionButton("▸ 其他接入方式");ai.Controls.Add(disclosure);
+  var other=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,Visible=false};other.ColumnStyles.Add(new(SizeType.Percent,100));ai.Controls.Add(other);
+  disclosure.Click+=(_,_)=>{other.Visible=!other.Visible;disclosure.Text=other.Visible?"▾ 其他接入方式":"▸ 其他接入方式";};
+  var codebuddy=ActionButton("选择 CodeBuddy 并登录");codebuddy.Click+=(_,_)=>{Close();chooseCodeBuddy();};other.Controls.Add(codebuddy);
+  other.Controls.Add(TextLabel("CodeBuddy 备用模型"));
+  model=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList,Margin=new(0,0,0,10)};model.Items.AddRange(catalog.Append(settings.SelectedModelId).Distinct().Cast<object>().ToArray());model.SelectedItem=settings.SelectedModelId;model.SelectedIndexChanged+=(_,_)=>{if(!changing&&model.SelectedItem is string id)modelChanged(id);};other.Controls.Add(model);
+  if(!catalog.Contains(settings.SelectedModelId))other.Controls.Add(TextLabel("保存的模型未出现在目录中，请刷新或重新确认。"));
+  var modelButtons=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Margin=new(0,0,0,12)};
+  var reload=ActionButton("刷新模型列表");reload.Click+=(_,_)=>refresh();var reset=ActionButton("恢复 hy3");reset.Click+=(_,_)=>{if(!model.Items.Contains("hy3"))model.Items.Add("hy3");model.SelectedItem="hy3";};modelButtons.Controls.AddRange(new Control[]{reload,reset});other.Controls.Add(modelButtons);
   var shortcuts=Section("快捷键",columns);shortcuts.Margin=new(8,10,0,6);shortcuts.Controls.Add(TextLabel("选中文字后使用；没有选中文字时进入截图。",10));
   var rows=new List<(ComboBox key,CheckBox ctrl,CheckBox shift,CheckBox alt)>();
   void Row(string title,int key,uint modifiers){

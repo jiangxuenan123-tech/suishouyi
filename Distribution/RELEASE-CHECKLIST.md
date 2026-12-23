@@ -55,3 +55,11 @@
 - 验证边界：未执行功能测试或真实 API 请求；Windows 实机、干净 Mac 安装、实时覆盖及 API 效果待用户复查。
 - Mac 无 Developer ID/Apple 公证，Windows 无 Authenticode；两个包仍为测试候选版。
 - 网站、国内托管、既有 Releases 不变。本次交付本机安装包及 GitHub 源码。
+
+## 1.3.1 三步豆包接入
+
+- 两端：三步独立向导，验证成功才保存并启用豆包；失败保留原配置，当前运行期保留草稿；CodeBuddy 折叠为其他接入方式。
+- Mac：屏幕录制、辅助功能独立授权状态；在线精译独立开关。Universal 构建、原本地证书、包内 6 个文件和教程核对通过。
+- Windows：win-x64 自包含发布、490 个 payload 文件 CRC 校验、资源散列和安装器内嵌 payload 一致性核对通过。
+- 实际 API 验证、真实安装、两端向导操作及 Windows 真机待验证；本次未执行功能测试。Mac Developer ID/公证及 Windows 签名待完成。
+- 详见 `Distribution/ONBOARDING-1.3.1.md`、`Dist/release-manifest.json`。

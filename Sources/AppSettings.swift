@@ -161,6 +161,13 @@ final class AppSettings {
         }
     }
 
+    func saveVerifiedDoubao(key: String, model: String) {
+        defaults.set(key, forKey: "doubaoAPIKey")
+        defaults.set(model, forKey: "doubaoModelId")
+        defaults.set(AIProvider.doubao.rawValue, forKey: "aiProvider")
+        changed?()
+    }
+
     var isDoubaoReady: Bool {
         aiProvider == .doubao && !effectiveDoubaoAPIKey.isEmpty
     }
