@@ -4,10 +4,15 @@ import ApplicationServices
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var hotKeys: [String: HotKeyManager] = [:]
+    private var liveToggleHotKey: HotKeyManager?
     private let panel = ResultPanel()
     private let settingsWindow = SettingsWindow()
     private let setup = SetupCoordinator()
     private let settings = AppSettings.shared
+    private let liveCapture = LiveCaptureEngine()
+    private let liveOverlay = LiveOverlayController()
+    private let regionOverlay = RegionOverlayController()
+    private var offlinePackMissing = false
     private var activeTask: Task<Void, Never>?
     private var generations: [String: Task<Void, Never>] = [:]
     private var failures: [String: Error] = [:]
@@ -25,11 +30,30 @@ import ApplicationServices
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "译"
         statusItem.button?.toolTip = "随手译 · 翻译与解释"
+        installStandardEditMenu()
         sourceApp = NSWorkspace.shared.frontmostApplication
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-            Task { @MainActor [weak self] in self?.sourceApp = app }
+            Task { @MainActor [weak self] in
+                self?.sourceApp = app
+                self?.liveCapture.handleFrontmostAppChanged()
+                self?.regionOverlay.handleFrontmostAppChanged(to: app)
+                self?.updateMenu()
+            }
         }
+        liveCapture.onFrame = { [weak self] frame in self?.liveOverlay.apply(frame: frame) }
+        liveCapture.onClear = { [weak self] gen in self?.liveOverlay.clear(generation: gen) }
+        liveCapture.onStateChange = { [weak self] state in self?.updateLiveStatusIndicator(state) }
+        liveCapture.onTemporaryHideChanged = { [weak self] hidden in self?.liveOverlay.setTemporarilyHidden(hidden) }
+        liveCapture.onPermissionNeeded = { [weak self] in self?.setup.show() }
+        liveOverlay.onOfflinePackMissingChanged = { [weak self] missing in
+            self?.offlinePackMissing = missing
+            self?.updateMenu()
+        }
+        // 全局一键开关实时翻译：Control + Option + L（keyCode 37, modifiers 0x1800）
+        liveToggleHotKey = HotKeyManager(keyCode: 37, modifiers: 0x1800, id: 3, callback: { [weak self] in
+            self?.toggleLiveTranslation()
+        })
         panel.onMode = { [weak self] mode in self?.switchMode(mode) }
         panel.onClose = { [weak self] in self?.cancelGeneration() }
         panel.onCancel = { [weak self] in self?.cancelGeneration(); self?.panel.hidePanel() }
@@ -45,9 +69,10 @@ import ApplicationServices
         }
         updateMenu()
         settingsWindow.refreshModels()
+        ScreenOCR.warmUpAccurateModelInBackground()
         if !UserDefaults.standard.bool(forKey: "setupShownV110") {
             UserDefaults.standard.set(true, forKey: "setupShownV110")
-            setup.show()
+            if settings.aiProvider == .doubao { settingsWindow.show() } else { setup.show() }
         }
     }
     private func changeShortcut(_ mode: TaskMode, key: UInt32, modifiers: UInt32) -> Bool {
@@ -61,16 +86,76 @@ import ApplicationServices
     private func updateMenu() {
         let menu = NSMenu()
         func add(_ title: String, _ action: Selector) { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item) }
+
+        // 实时界面翻译独立区块
+        let liveToggleTitle = liveCapture.isRunning ? "实时界面翻译：已开启（⌃⌥L）" : "开启实时界面翻译（⌃⌥L）"
+        let liveToggleItem = NSMenuItem(title: liveToggleTitle, action: #selector(toggleLiveTranslation), keyEquivalent: "")
+        liveToggleItem.target = self
+        liveToggleItem.state = liveCapture.isRunning ? .on : .off
+        menu.addItem(liveToggleItem)
+
+        switch liveCapture.runtimeState {
+        case .active(let appName):
+            let aiEngineName = settings.isDoubaoReady ? "豆包直连" : "在线AI"
+            let modeDesc: String
+            switch (offlinePackMissing, settings.liveOnlineAIEnabled) {
+            case (false, true): modeDesc = "本机离线+\(aiEngineName)"
+            case (true, true): modeDesc = "高频词典+\(aiEngineName)"
+            case (false, false): modeDesc = "词典+本机离线"
+            case (true, false): modeDesc = "仅高频词典"
+            }
+            let status = NSMenuItem(title: "  状态：正在翻译 \(appName)（\(modeDesc)）", action: nil, keyEquivalent: "")
+            status.isEnabled = false
+            menu.addItem(status)
+        case .sleeping(let appName):
+            let status = NSMenuItem(title: "  状态：\(appName) 已自动休眠（省电）", action: nil, keyEquivalent: "")
+            status.isEnabled = false
+            menu.addItem(status)
+        case .off:
+            break
+        }
+
+        let onlineToggle = NSMenuItem(title: "在线 AI 精译（翻译陌生模板与说明）", action: #selector(toggleLiveOnlineAI), keyEquivalent: "")
+        onlineToggle.target = self
+        onlineToggle.state = settings.liveOnlineAIEnabled ? .on : .off
+        menu.addItem(onlineToggle)
+
+        if offlinePackMissing {
+            add("下载本机离线语言包（英文→中文）…", #selector(openTranslationLanguageSettings))
+        }
+
+        if let currentApp = sourceApp, let appName = currentApp.localizedName {
+            let enabled = settings.isLiveAppEnabled(bundleID: currentApp.bundleIdentifier, appName: appName)
+            let appToggle = NSMenuItem(title: "在「\(appName)」启用实时翻译", action: #selector(toggleLiveForCurrentApp), keyEquivalent: "")
+            appToggle.target = self
+            appToggle.state = enabled ? .on : .off
+            menu.addItem(appToggle)
+        }
+
+        let peekEntry = NSMenuItem(title: "按住看原文键（当前：\(settings.peekOriginalKey.title)）", action: nil, keyEquivalent: "")
+        let peekMenu = NSMenu()
+        for key in [PeekOriginalKey.option, .control] {
+            let item = NSMenuItem(title: key.title, action: #selector(selectPeekKey(_:)), keyEquivalent: "")
+            item.representedObject = key.rawValue
+            item.target = self
+            item.state = settings.peekOriginalKey == key ? .on : .off
+            peekMenu.addItem(item)
+        }
+        peekEntry.submenu = peekMenu
+        menu.addItem(peekEntry)
+        add("编辑自定义词典与忽略词…", #selector(openLiveDictionaryFile))
+
+        menu.addItem(.separator())
+        add("框选区域原位翻译（⌥D 无选区时自动触发）", #selector(regionTranslateAction))
         add("翻译选中文字或框选截图", #selector(translateAction))
         add("解释选中文字或框选截图", #selector(explainAction))
         menu.addItem(.separator())
-        let modelEntry = NSMenuItem(title: "AI 模型（当前：\(settings.modelId)）", action: nil, keyEquivalent: "")
+        let engineLabel = settings.isDoubaoReady ? "豆包模型" : "AI 模型"
+        let modelEntry = NSMenuItem(title: "\(engineLabel)（当前：\(settings.activeModelId)）", action: nil, keyEquivalent: "")
         let models = NSMenu()
-        var ids = settings.models
-        if !ids.contains(settings.modelId) { ids.insert(settings.modelId, at: 0) }
-        for id in ids {
+        for id in settings.activeModels {
             let item = NSMenuItem(title: id, action: #selector(selectModel(_:)), keyEquivalent: "")
-            item.representedObject = id; item.target = self; item.state = id == settings.modelId ? .on : .off; models.addItem(item)
+            item.representedObject = id; item.target = self; item.state = id == settings.activeModelId ? .on : .off; models.addItem(item)
         }
         models.addItem(.separator())
         let refresh = NSMenuItem(title: "刷新模型列表", action: #selector(refreshModels), keyEquivalent: ""); refresh.target = self; models.addItem(refresh)
@@ -82,14 +167,103 @@ import ApplicationServices
         add("退出随手译", #selector(quit))
         statusItem.menu = menu
     }
+    @objc private func toggleLiveTranslation() {
+        if liveCapture.isRunning {
+            liveCapture.stop()
+            liveOverlay.clear()
+        } else {
+            liveCapture.start()
+        }
+        updateMenu()
+    }
+    @objc private func toggleLiveForCurrentApp() {
+        guard let currentApp = sourceApp else { return }
+        let nowEnabled = settings.isLiveAppEnabled(bundleID: currentApp.bundleIdentifier, appName: currentApp.localizedName)
+        settings.setLiveAppEnabled(!nowEnabled, bundleID: currentApp.bundleIdentifier, appName: currentApp.localizedName)
+        liveCapture.handleFrontmostAppChanged()
+        updateMenu()
+    }
+    @objc private func toggleLiveOnlineAI() {
+        let next = !settings.liveOnlineAIEnabled
+        settings.liveOnlineAIEnabled = next
+        if next {
+            liveCapture.handleFrontmostAppChanged()
+        } else {
+            liveOverlay.cancelOnlineRefinement()
+        }
+        updateMenu()
+    }
+    @objc private func selectPeekKey(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let key = PeekOriginalKey(rawValue: raw) {
+            settings.peekOriginalKey = key
+        }
+    }
+    @objc private func openTranslationLanguageSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    @objc private func openLiveDictionaryFile() {
+        Task {
+            let url = LiveTranslationService.shared.store.fileURL
+            let dir = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                let sample = "{\n  \"cache\": {},\n  \"custom\": {\n    \"view diff\": \"查看改动\"\n  },\n  \"ignored\": []\n}\n"
+                try? sample.write(to: url, atomically: true, encoding: .utf8)
+            }
+            await MainActor.run {
+                _ = NSWorkspace.shared.open(url)
+            }
+        }
+    }
+    private func updateLiveStatusIndicator(_ state: LiveRuntimeState) {
+        switch state {
+        case .off:
+            statusItem.button?.title = "译"
+            statusItem.button?.toolTip = "随手译 · 翻译与解释"
+        case .active(let appName):
+            statusItem.button?.title = "译●"
+            statusItem.button?.toolTip = "随手译 · 实时翻译运行中（\(appName)）"
+        case .sleeping(let appName):
+            statusItem.button?.title = "译○"
+            statusItem.button?.toolTip = "随手译 · 实时翻译在 \(appName) 已自动休眠"
+        }
+        updateMenu()
+    }
+    @objc private func regionTranslateAction() {
+        panel.hidePanel()
+        regionOverlay.startInteractiveRegionTranslation(sourceApp: sourceApp) { [weak self] in
+            self?.setup.show()
+        }
+    }
     @objc private func translateAction() { start(.translation) }
     @objc private func explainAction() { start(.explanation) }
     @objc private func openSettings() { settingsWindow.show() }
     @objc private func openSetup() { setup.show() }
     @objc private func refreshModels() { settingsWindow.refreshModels() }
     @objc private func restoreModel() { settings.modelId = "hy3" }
-    @objc private func selectModel(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { settings.modelId = id } }
-    @objc private func quit() { cancelGeneration(); NSApp.terminate(nil) }
+    @objc private func selectModel(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { settings.selectActiveModel(id) } }
+    @objc private func quit() { liveCapture.stop(); liveOverlay.clear(); regionOverlay.dismiss(); cancelGeneration(); NSApp.terminate(nil) }
+
+    /// 菜单栏应用必须补齐标准 Edit 主菜单，窗口内的输入框才能响应 ⌘V 粘贴 / ⌘C 复制 / ⌘A 全选
+    private func installStandardEditMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
+    }
     private func cancelGeneration() {
         revision += 1
         activeTask?.cancel(); activeTask = nil
@@ -105,6 +279,7 @@ import ApplicationServices
         else { start(mode, reuse: !original.isEmpty) }
     }
     private func start(_ mode: TaskMode, reuse: Bool = false) {
+        if settings.aiProvider == .doubao && !settings.isDoubaoReady { settingsWindow.show(); return }
         guard activeTask == nil else { panel.showBusy(); return }
         if reuse && !original.isEmpty {
             currentMode = mode
@@ -115,7 +290,7 @@ import ApplicationServices
         }
         if !generations.isEmpty && !displayedResult { panel.showBusy(); return }
         cancelGeneration()
-        let version = revision, modelId = settings.modelId, both = settings.parallelGeneration
+        let version = revision, modelId = settings.activeModelId, both = settings.parallelGeneration
         let app = sourceApp
         currentMode = mode; original = ""; results.removeAll(); failures.removeAll(); requestModels.removeAll()
         displayedResult = false; selectedMode = false
@@ -127,6 +302,13 @@ import ApplicationServices
                     try Task.checkCancellation(); original = selected
                 } else {
                     try Task.checkCancellation(); panel.hidePanel()
+                    // 翻译模式在未选中文字时（如按 Option+D），直接进入“手动区域原位覆盖翻译”
+                    if mode == .translation {
+                        regionOverlay.startInteractiveRegionTranslation(sourceApp: app) { [weak self] in
+                            self?.setup.show()
+                        }
+                        return
+                    }
                     guard let image = try await ScreenOCR.captureInteractiveSelection() else { return }
                     try Task.checkCancellation()
                     panel.showLoading(original: "", mode: mode, message: "正在识别截图中的文字…", modelId: modelId)
@@ -179,7 +361,12 @@ import ApplicationServices
         if let error = error as? AIError {
             switch error {
             case .missingCLI: title = "自动准备组件"; action = recover("准备组件完成后，点击重试继续处理原文。") { [weak self] in self?.setup.show() }
-            case .loginRequired: title = "重新登录"; action = recover("完成登录后，点击重试继续处理原文。") { [weak self] in self?.setup.login() }
+            case .loginRequired:
+                if settings.aiProvider == .doubao {
+                    title = "设置豆包 API"; action = recover("请在设置中检查自己的 API Key，再重试。") { [weak self] in self?.settingsWindow.show() }
+                } else {
+                    title = "重新登录"; action = recover("完成登录后，点击重试继续处理原文。") { [weak self] in self?.setup.login() }
+                }
             case .modelUnavailable: title = "切换模型"; action = recover("选择其他模型后，点击重试继续处理原文。") { [weak self] in self?.settingsWindow.show() }
             default: break
             }

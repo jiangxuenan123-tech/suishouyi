@@ -3,7 +3,7 @@ namespace Suishouyi.App;
 internal sealed class SettingsWindow:Form {
  ComboBox model=new();bool changing;
  public void UpdateModel(string id){changing=true;if(!model.Items.Contains(id))model.Items.Add(id);model.SelectedItem=id;changing=false;}
- public SettingsWindow(AppSettings settings,IReadOnlyList<string> catalog,Action<string> modelChanged,Action<string> themeChanged,Func<int,uint,int,uint,bool> hotkeysChanged,Action refresh,Action<bool> parallelChanged) {
+ public SettingsWindow(AppSettings settings,IReadOnlyList<string> catalog,Action<string> modelChanged,Action<string> themeChanged,Func<int,uint,int,uint,bool> hotkeysChanged,Action refresh,Action<bool> parallelChanged,Action saveSettings) {
   Text="随手译设置";AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new(96,96);Size=new(760,640);MinimumSize=new(620,540);MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;Font=new("Microsoft YaHei UI",11);
   var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};Controls.Add(scroll);
   var list=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,Padding=new(26)};list.ColumnStyles.Add(new(SizeType.Percent,100));scroll.Controls.Add(list);
@@ -26,7 +26,7 @@ internal sealed class SettingsWindow:Form {
    preview.Click+=(_,_)=>{selectedTheme=themeId;themeChanged(themeId);ApplyColors();};
   }
   var columns=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2};columns.ColumnStyles.Add(new(SizeType.Percent,50));columns.ColumnStyles.Add(new(SizeType.Percent,50));list.Controls.Add(columns);
-  var ai=Section("AI 模型与生成",columns);ai.Margin=new(0,10,8,6);ai.Controls.Add(TextLabel("AI 模型（实际可用性以当前账号为准）"));
+  var ai=Section("AI 模型与生成",columns);ai.Margin=new(0,10,8,6);DoubaoSettings.AddControls(ai,settings,saveSettings);ai.Controls.Add(TextLabel("CodeBuddy 备用模型"));
   model=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList,Margin=new(0,0,0,10)};model.Items.AddRange(catalog.Append(settings.SelectedModelId).Distinct().Cast<object>().ToArray());model.SelectedItem=settings.SelectedModelId;model.SelectedIndexChanged+=(_,_)=>{if(!changing&&model.SelectedItem is string id)modelChanged(id);};ai.Controls.Add(model);
   if(!catalog.Contains(settings.SelectedModelId))ai.Controls.Add(TextLabel("保存的模型未出现在目录中，请刷新或重新确认。"));
   var modelButtons=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Margin=new(0,0,0,12)};

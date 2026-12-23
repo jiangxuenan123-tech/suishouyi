@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "随手译 · 网页按需原位翻译",
+  "version": "0.3.3",
+  "description": "按需将网页英文段落与按钮原位替换为自然中文，支持豆包极速 API 与按住 Option 键查看原文。",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "contextMenus",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://ark.cn-beijing.volces.com/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "随手译（按需翻译当前页）",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "toggle-page-translate": {
+      "suggested_key": {
+        "default": "Alt+Shift+T",
+        "mac": "Alt+Shift+T"
+      },
+      "description": "按需翻译当前网页英文 / 还原原文"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,5 +1,9 @@
 namespace Suishouyi.Core;
 public sealed class AppSettings {
+ public string AIProvider {get;set;}="doubao";
+ public string DoubaoModelId {get;set;}="doubao-seed-2-1-lite-260915";
+ public string DoubaoBaseURL {get;set;}="https://ark.cn-beijing.volces.com/api/v3";
+ public string ProtectedDoubaoKey {get;set;}="";
  public string SelectedModelId {get;set;}="hy3";
  public bool ParallelGeneration {get;set;}=true;
  public bool SetupCompleted {get;set;}

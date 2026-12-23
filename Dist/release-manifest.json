@@ -1,29 +1,28 @@
 {
-  "generatedOn": "2026-10-12",
   "application": "随手译",
   "packages": [
     {
-      "file": "Suishouyi-1.2.2-windows-x64-Setup.exe",
-      "version": "1.2.2",
-      "platform": "Windows",
-      "architecture": "x64",
-      "minimumOS": "Windows 10 2004",
-      "bytes": 224580993,
-      "sha256": "da5f07e7d587fb24f04ed68b50c190f52b331dd31d1576244faab2ee4a93608d",
-      "signing": "unsigned",
-      "runtimeVerification": "Windows x64 build and self-contained publish verified; OCR resource hashes verified; UTF-8 input and punctuation handling require original Windows device verification",
-      "releaseStatus": "test candidate"
-    },
-    {
-      "file": "随手译-1.2.0-macOS-universal-TEST-UNSIGNED.pkg",
-      "version": "1.2.0",
+      "file": "随手译-1.3.0-macOS-universal-TEST-UNSIGNED.pkg",
+      "version": "1.3.0",
       "platform": "macOS",
       "architecture": "arm64+x86_64",
       "minimumOS": "macOS 26.0",
-      "bytes": 496476,
-      "sha256": "adc6b619a621650e1d75c0606ddc5822a60f19614f64822c45c7ee3c6e4e43af",
-      "signing": "unsigned installer; stable original local certificate App",
-      "runtimeVerification": "arm64+x86_64 build and stable original certificate signing verified; concurrent generation UI runtime verification pending",
+      "bytes": 1005244,
+      "sha256": "cd8cf4c2efc9905674e58590e060d12bbea7b43879efc20858895f5f39ebc6f5",
+      "signing": "unsigned installer; original stable local certificate App",
+      "runtimeVerification": "Build and package contents verified; clean device installation and functional runtime verification pending",
+      "releaseStatus": "test candidate"
+    },
+    {
+      "file": "Suishouyi-1.3.0-windows-x64-Setup.exe",
+      "version": "1.3.0",
+      "platform": "Windows",
+      "architecture": "x64",
+      "minimumOS": "Windows 10 2004",
+      "bytes": 224689025,
+      "sha256": "bf53363c02fe77b6d0967f41406b44674c585cdd96c5baa3ae01cafdd088c740",
+      "signing": "unsigned",
+      "runtimeVerification": "Build and package contents verified; clean device installation and functional runtime verification pending",
       "releaseStatus": "test candidate"
     }
   ]

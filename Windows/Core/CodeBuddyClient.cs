@@ -2,8 +2,9 @@ using System.Text.Json;
 namespace Suishouyi.Core;
 public enum AIError { MissingCLI, LoginRequired, ModelUnavailable, Network, Failed }
 public sealed class AIException(AIError kind,string message):Exception(message) { public AIError Kind {get;}=kind; }
-public sealed class CodeBuddyClient(string executable,string workDirectory) {
+public sealed class CodeBuddyClient(string executable,string workDirectory,Func<string,string,string,CancellationToken,Task<CodeBuddyResponse>>? requester=null) {
  public async Task<CodeBuddyResponse> RequestAsync(string prompt,string systemPrompt,string modelId,CancellationToken token,bool preservingUserQueryTags=false) {
+  if(requester is not null)return await requester(prompt,systemPrompt,modelId,token);
   if(!File.Exists(executable))throw new AIException(AIError.MissingCLI,"CodeBuddy 尚未准备好，请打开首次使用引导。");
   var args=new[]{"--print","--output-format","json","--tools","","--strict-mcp-config","--mcp-config","{\"mcpServers\":{}}","--no-session-persistence","--model",modelId,"--system-prompt",systemPrompt};
   var output=await ProcessRunner.RunAsync(executable,args,prompt,workDirectory,token);

@@ -12,6 +12,12 @@ enum InputError: Error, LocalizedError {
         }
     }
 }
+struct RecognizedTextBlock: Sendable, Equatable {
+    let text: String
+    let boundingBox: CGRect
+    let confidence: Float
+}
+
 enum ScreenOCR {
     static func captureInteractiveSelection() async throws -> CGImage? {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { throw InputError.screenPermission }
@@ -23,6 +29,54 @@ enum ScreenOCR {
         guard let image = NSImage(contentsOf: path) else { return nil }
         return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
+
+    static func recognizeTextBlocks(
+        in image: CGImage,
+        level: VNRequestTextRecognitionLevel = .accurate,
+        languages: [String] = ["zh-Hans", "en-US"],
+        minimumConfidence: Float = 0.5
+    ) async throws -> [RecognizedTextBlock] {
+        try await Task.detached {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            // Vision .fast 档不支持中文，传入 zh-Hans 会导致结果为空；仅 .accurate 档启用中英双语
+            request.recognitionLanguages = (level == .fast) ? ["en-US"] : languages
+            request.usesLanguageCorrection = true
+            do { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) }
+            catch { throw InputError.recognitionFailed }
+            let observations = request.results ?? []
+            var blocks: [RecognizedTextBlock] = []
+            blocks.reserveCapacity(observations.count)
+            for obs in observations {
+                guard let candidate = obs.topCandidates(1).first else { continue }
+                let trimmed = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, candidate.confidence >= minimumConfidence else { continue }
+                blocks.append(RecognizedTextBlock(
+                    text: trimmed,
+                    boundingBox: obs.boundingBox,
+                    confidence: candidate.confidence
+                ))
+            }
+            return blocks
+        }.value
+    }
+
+    /// 启动时后台静默预热一次精准中英 OCR 模型，避免首次开启实时翻译时卡顿
+    static func warmUpAccurateModelInBackground() {
+        Task.detached(priority: .utility) {
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(
+                data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 64 * 4,
+                space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ), let img = ctx.makeImage() else { return }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            request.usesLanguageCorrection = true
+            try? VNImageRequestHandler(cgImage: img, options: [:]).perform([request])
+        }
+    }
+
     static func recognizeText(in image: CGImage) async throws -> String {
         try await Task.detached {
             let request = VNRecognizeTextRequest()

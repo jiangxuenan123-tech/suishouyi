@@ -45,3 +45,13 @@
 - 已通过：Windows 应用编译（0 警告、0 错误）、自包含安装包发布、OCR 资源 SHA256 核对。
 - 待原 Windows 设备复查：`Windows`、`windows:`、`Tencent` 的翻译与解释，及中文、缩写、代码输入。未在 Windows 设备上验证乱码已消失。
 - 安装包：`Dist/Suishouyi-1.2.2-windows-x64-Setup.exe`。
+
+## 1.3.0 双平台本机安装包
+
+- Mac：现有实时/区域翻译优化保留；默认豆包引导、随包教程、缺少 Key 时打开配置；AI 认证失败不再强制要求 CodeBuddy 登录。
+- Windows：豆包直连复用翻译/解释策略；用户级 DPAPI 加密 Key；配置保存前执行连接验证；豆包模式跳过 CodeBuddy 依赖，仍自动准备 OCR 运行库。
+- Windows 尚未包含 Mac 实时覆盖与区域原位结果；Chrome 扩展仍需单独加载。
+- 构建：Mac Universal 原稳定证书签名；Windows win-x64 自包含发布；安装包含教程，OCR 资源散列核对通过。
+- 验证边界：未执行功能测试或真实 API 请求；Windows 实机、干净 Mac 安装、实时覆盖及 API 效果待用户复查。
+- Mac 无 Developer ID/Apple 公证，Windows 无 Authenticode；两个包仍为测试候选版。
+- 网站、国内托管、既有 Releases 不变。本次交付本机安装包及 GitHub 源码。

@@ -6,12 +6,24 @@ STAGE="$(mktemp -d "$ROOT/.build-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/随手译.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ROOT/.checks/cache"
-for ARCH in arm64 x86_64; do
-    swiftc -sdk "$SDK" -module-cache-path "$ROOT/.checks/cache" -swift-version 5 -target "$ARCH-apple-macos26.0" -framework AppKit -framework ApplicationServices -framework Carbon -framework Vision -framework Translation -framework NaturalLanguage -o "$STAGE/TransLite-$ARCH" "$ROOT/Sources/"*.swift
+ARCHS=(arm64 x86_64)
+MODE="universal"
+if [ "${1:-}" = "--dev" ]; then
+    ARCHS=("$(uname -m)")
+    MODE="dev-${ARCHS[0]}"
+fi
+BINS=()
+for ARCH in "${ARCHS[@]}"; do
+    swiftc -sdk "$SDK" -module-cache-path "$ROOT/.checks/cache" -swift-version 5 -target "$ARCH-apple-macos26.0" -framework AppKit -framework ApplicationServices -framework Carbon -framework ScreenCaptureKit -framework Vision -framework Translation -framework NaturalLanguage -o "$STAGE/TransLite-$ARCH" "$ROOT/Sources/"*.swift
+    BINS+=("$STAGE/TransLite-$ARCH")
 done
-lipo -create "$STAGE/TransLite-arm64" "$STAGE/TransLite-x86_64" -output "$APP/Contents/MacOS/TransLite"
+if [ "${#BINS[@]}" -gt 1 ]; then
+    lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/TransLite"
+else
+    cp "${BINS[0]}" "$APP/Contents/MacOS/TransLite"
+fi
 cp "$ROOT/Resource/Info.plist" "$APP/Contents/Info.plist"
-for FILE in "$ROOT/Distribution/THIRD-PARTY-NOTICES.md" "$ROOT/Distribution/dependencies.json"; do
+for FILE in "$ROOT/Distribution/THIRD-PARTY-NOTICES.md" "$ROOT/Distribution/dependencies.json" "$ROOT/Distribution/豆包接入教程.html"; do
     if [ -f "$FILE" ]; then cp "$FILE" "$APP/Contents/Resources/"; fi
 done
 KC="${SUISHOUYI_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/suishouyi-signing.keychain-db}"
@@ -35,4 +47,4 @@ if [ -d "$ROOT/Build/随手译.app" ]; then
     mv "$ROOT/Build/随手译.app" "$PREVIOUS"
 fi
 mv "$APP" "$ROOT/Build/随手译.app"
-printf 'BUILD PASS: %s (universal; signing=%s)\n' "$ROOT/Build/随手译.app" "$SIGNING"
+printf 'BUILD PASS: %s (%s; signing=%s)\n' "$ROOT/Build/随手译.app" "$MODE" "$SIGNING"

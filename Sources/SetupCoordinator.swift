@@ -67,6 +67,11 @@ import ApplicationServices
         screen.stringValue = "屏幕录制：" + (CGPreflightScreenCaptureAccess() ? "已允许，可框选截图识字" : "需要本人允许，用于框选截图识字")
     }
     private func check(verifyAccount: Bool = false) {
+        if AppSettings.shared.aiProvider == .doubao {
+            dependency.stringValue = "豆包 API 直连无需安装或登录 CodeBuddy。"
+            account.stringValue = AppSettings.shared.isDoubaoReady ? "已配置本人豆包 API；可在设置中保存并测速。" : "请在设置中填写本人的豆包 API Key；接入步骤见随包教程。"
+            return
+        }
         guard !checking else { return }
         checking = true
         Task { @MainActor in

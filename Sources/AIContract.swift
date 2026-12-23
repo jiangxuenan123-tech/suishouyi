@@ -23,7 +23,7 @@ enum AIError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingCLI: return "AI 组件尚未安装，请打开使用准备。"
-        case .loginRequired: return "CodeBuddy 登录已失效，请重新登录后重试。"
+        case .loginRequired: return "AI 认证未通过：豆包模式请检查 API Key；CodeBuddy 模式请重新登录。"
         case .modelUnavailable: return "当前模型不可用或额度不足，请切换模型后重试。"
         case .network: return "暂时无法连接 AI，请检查网络后重试。"
         case .timeout: return "AI 响应超时，原文已保留，可以重试。"

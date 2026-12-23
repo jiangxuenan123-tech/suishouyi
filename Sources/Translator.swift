@@ -12,7 +12,23 @@ actor Translator {
         encoder.outputFormatting = .withoutEscapingSlashes
         let input = "待处理资料（JSON字符串）：" + String(decoding: try encoder.encode(text), as: UTF8.self)
         let response: CodeBuddyResponse
-        do { response = try await CodeBuddyClient.request(prompt: input, systemPrompt: mode == .translation ? translate : explain, modelId: modelId) }
+        let useDoubao = AppSettings.shared.aiProvider == .doubao
+        if useDoubao && !AppSettings.shared.isDoubaoReady { throw AIError.loginRequired }
+        let effectiveModelId = useDoubao ? AppSettings.shared.doubaoModelId : modelId
+        let doubaoTranslatePrompt = "将用户提供的文本翻译为自然流畅的简体中文，已有中文保持原意。严格保留原有的段落空行与换行结构、数字、否定、语气、列表和专有名称；常见缩写首次出现保留缩写并可按语境意译，代码与网址原样保留。只输出译文本身，不要加首尾引号，不要输出任何额外说明或 JSON 转义符。"
+        do {
+            if useDoubao {
+                response = try await DoubaoClient.request(
+                    prompt: text,
+                    systemPrompt: mode == .translation ? doubaoTranslatePrompt : explain,
+                    apiKey: AppSettings.shared.effectiveDoubaoAPIKey,
+                    modelId: effectiveModelId,
+                    baseURL: AppSettings.shared.doubaoBaseURL
+                )
+            } else {
+                response = try await CodeBuddyClient.request(prompt: input, systemPrompt: mode == .translation ? translate : explain, modelId: modelId)
+            }
+        }
         catch is CancellationError { throw CancellationError() }
         catch let aiError {
             try Task.checkCancellation()
@@ -27,11 +43,26 @@ actor Translator {
             try Task.checkCancellation()
             return AIResult(body: AIContract.translationBody(local, original: text), originalText: text, source: "local", requestedModelId: modelId, actualModelId: nil, mode: mode, kind: nil)
         }
-        if mode == .translation { return AIResult(body: AIContract.translationBody(response.text, original: text), originalText: text, source: "ai", requestedModelId: modelId, actualModelId: response.actualModelId, mode: mode, kind: nil) }
+        if mode == .translation {
+            let cleaned = DoubaoClient.unescapeIfJSONQuoted(response.text)
+            return AIResult(body: AIContract.translationBody(cleaned, original: text), originalText: text, source: "ai", requestedModelId: modelId, actualModelId: response.actualModelId, mode: mode, kind: nil)
+        }
         var actualModelId = response.actualModelId
         var explanation = try AIContract.explanation(response.text)
         if explanation.body.count > 100 {
-            let compressed = try await CodeBuddyClient.request(prompt: response.text, systemPrompt: "保留关键意思和必要条件，把这个解释JSON的body压缩到100个可见字符以内含标点。其余字段保持不变。只输出同格式JSON，不用Markdown，不截断句子。", modelId: modelId)
+            let compressPrompt = "保留关键意思和必要条件，把这个解释JSON的body压缩到100个可见字符以内含标点。其余字段保持不变。只输出同格式JSON，不用Markdown，不截断句子。"
+            let compressed: CodeBuddyResponse
+            if useDoubao {
+                compressed = try await DoubaoClient.request(
+                    prompt: response.text,
+                    systemPrompt: compressPrompt,
+                    apiKey: AppSettings.shared.effectiveDoubaoAPIKey,
+                    modelId: effectiveModelId,
+                    baseURL: AppSettings.shared.doubaoBaseURL
+                )
+            } else {
+                compressed = try await CodeBuddyClient.request(prompt: response.text, systemPrompt: compressPrompt, modelId: modelId)
+            }
             explanation = try AIContract.explanation(compressed.text)
             actualModelId = compressed.actualModelId
         }

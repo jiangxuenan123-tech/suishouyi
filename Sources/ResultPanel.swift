@@ -77,9 +77,8 @@ final class ResultPanel: NSPanel {
         originalScroll.drawsBackground = true; originalScroll.backgroundColor = palette.inset
         originalScroll.wantsLayer = true; originalScroll.layer?.cornerRadius = 9
         model.removeAllItems()
-        var models = settings.models
-        if !models.contains(settings.modelId) { models.insert(settings.modelId, at: 0) }
-        model.addItems(withTitles: models); model.selectItem(withTitle: settings.modelId)
+        let models = settings.activeModels
+        model.addItems(withTitles: models); model.selectItem(withTitle: settings.activeModelId)
         theme.removeAllItems(); theme.addItems(withTitles: ["简洁精致", "深色科技"])
         theme.selectItem(at: settings.theme == .refinedLight ? 0 : 1)
     }
@@ -88,7 +87,7 @@ final class ResultPanel: NSPanel {
         tabs.selectedSegment = mode == .translation ? 0 : 1
         heading.stringValue = message ?? (mode == .translation ? "翻译中…" : "解释中…")
         bodyText.string = "正在处理，你可以随时取消。"
-        originalText.string = original; sourceLabel.stringValue = "当前请求：" + (modelId ?? settings.modelId)
+        originalText.string = original; sourceLabel.stringValue = "当前请求：" + (modelId ?? settings.activeModelId)
         copyButton.isEnabled = false; actionButton.title = "取消处理"; actionButton.isHidden = false
         updateSettings(); layoutContent(); present()
     }
@@ -124,8 +123,8 @@ final class ResultPanel: NSPanel {
         setContentSize(NSSize(width: 500, height: height))
         titleLabel.frame = NSRect(x: 24, y: height - 50, width: 350, height: 26)
         closeButton.frame = NSRect(x: 443, y: height - 50, width: 32, height: 26)
-        tabs.frame = NSRect(x: 24, y: height - 98, width: 280, height: 32)
-        model.frame = NSRect(x: 343, y: height - 98, width: 132, height: 32)
+        tabs.frame = NSRect(x: 24, y: height - 98, width: 236, height: 32)
+        model.frame = NSRect(x: 276, y: height - 98, width: 200, height: 32)
         heading.frame = NSRect(x: 24, y: height - 130, width: width, height: 20)
         bodyScroll.frame = NSRect(x: 24, y: height - 142 - bodyHeight, width: width, height: bodyHeight)
         bodyText.frame = NSRect(x: 0, y: 0, width: width, height: bodyHeight)
@@ -159,7 +158,7 @@ final class ResultPanel: NSPanel {
     }
     private func stopMonitor() { if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }; outsideMonitor = nil }
     @objc private func modeChanged() { onMode?(tabs.selectedSegment == 0 ? .translation : .explanation) }
-    @objc private func modelChanged() { if let id = model.titleOfSelectedItem { settings.modelId = id } }
+    @objc private func modelChanged() { if let id = model.titleOfSelectedItem { settings.selectActiveModel(id) } }
     @objc private func themeChanged() { settings.theme = theme.indexOfSelectedItem == 0 ? .refinedLight : .techDark }
     @objc private func toggleOriginal() { expanded.toggle(); originalToggle.title = expanded ? "▾ 原文" : "▸ 原文"; layoutContent(); present() }
     @objc private func copyResult() {
